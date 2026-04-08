@@ -18,8 +18,8 @@ jobs:
           script: |
             const https = require('https')
             const { SUPABASE_URL, SUPABASE_KEY } = process.env
-            const CEASAS_UF = ['MG','RJ','ES','DF','PE','PR']
-
+            const CEASAS_UF = 'TODOS'
+            
             // Download do arquivo
             console.log('Baixando ProhortDiario.txt...')
             const txt = await new Promise((resolve, reject) => {
@@ -53,7 +53,7 @@ jobs:
               const ceasa = c[3].trim()
               const data  = c[6].trim().substring(0,10).replace(/\//g,'-')
               if (data !== maxDate) continue
-              if (!ceasa.includes('CEAGESP') && !CEASAS_UF.includes(uf)) continue
+              // captura todos os CEASAs sem filtro
               const preco = parseFloat(c[7].trim().replace(',','.'))
               if (isNaN(preco) || preco <= 0) continue
               records.push({ data_ref:maxDate, municipio:c[0].trim(),
