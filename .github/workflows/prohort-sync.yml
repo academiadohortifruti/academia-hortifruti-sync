@@ -1,10 +1,8 @@
 name: PROHORT Sync Diário
-
 on:
   schedule:
     - cron: '0 10 * * *'  # 7h horário de Brasília (UTC-3)
   workflow_dispatch:       # permite rodar manualmente
-
 jobs:
   sync:
     runs-on: ubuntu-latest
@@ -18,8 +16,7 @@ jobs:
           script: |
             const https = require('https')
             const { SUPABASE_URL, SUPABASE_KEY } = process.env
-            const CEASAS_UF = 'TODOS'
-            
+
             // Download do arquivo
             console.log('Baixando ProhortDiario.txt...')
             const txt = await new Promise((resolve, reject) => {
@@ -30,21 +27,24 @@ jobs:
                 res.on('error', reject)
               })
             })
-
             const lines = txt.split('\n')
             console.log(`Total de linhas: ${lines.length}`)
 
-            // Descobre data mais recente
-            let maxDate = ''
+            // Para cada CEASA, descobre a data mais recente
+            const ceasaMaxDate = {}
             for (const line of lines) {
               const c = line.split(';')
               if (c.length < 8) continue
-              const d = c[6].trim().substring(0,10).replace(/\//g,'-')
-              if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d > maxDate) maxDate = d
+              const ceasa = c[3].trim()
+              const data  = c[6].trim().substring(0,10).replace(/\//g,'-')
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) continue
+              if (!ceasaMaxDate[ceasa] || data > ceasaMaxDate[ceasa]) {
+                ceasaMaxDate[ceasa] = data
+              }
             }
-            console.log(`Data mais recente: ${maxDate}`)
+            console.log(`Total de CEASAs encontrados: ${Object.keys(ceasaMaxDate).length}`)
 
-            // Filtra registros
+            // Filtra registros usando a data mais recente de cada CEASA
             const records = []
             for (const line of lines) {
               const c = line.split(';')
@@ -52,16 +52,15 @@ jobs:
               const uf    = c[2].trim()
               const ceasa = c[3].trim()
               const data  = c[6].trim().substring(0,10).replace(/\//g,'-')
-              if (data !== maxDate) continue
-              // captura todos os CEASAs sem filtro
+              if (data !== ceasaMaxDate[ceasa]) continue
               const preco = parseFloat(c[7].trim().replace(',','.'))
               if (isNaN(preco) || preco <= 0) continue
-              records.push({ data_ref:maxDate, municipio:c[0].trim(),
+              records.push({ data_ref:data, municipio:c[0].trim(),
                 uf, ceasa, produto:c[4].trim(),
                 unidade:c[5].trim(), preco_diario:preco })
             }
             console.log(`Registros filtrados: ${records.length}`)
-            if (!records.length) throw new Error('Sem registros para ' + maxDate)
+            if (!records.length) throw new Error('Sem registros encontrados')
 
             // Upsert no Supabase em lotes de 100
             for (let i = 0; i < records.length; i += 100) {
@@ -85,4 +84,4 @@ jobs:
               }
               console.log(`Lote ${i/100+1} gravado (${batch.length} registros)`)
             }
-            console.log(`SUCESSO: ${records.length} registros gravados para ${maxDate}`)
+            console.log(`SUCESSO: ${records.length} registros gravados`)
